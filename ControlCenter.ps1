@@ -1,12 +1,12 @@
 ﻿#Requires -Version 5.1
 [CmdletBinding()]
 param([switch]$SelfTest,[switch]$AsJson,[switch]$SmokeTest,
-    [ValidateSet('Control','Clean','Direct','WifiSoft','WifiReset','StopPort','Undo','IPv6Enable','IPv6Disable','FlushDns','Disconnect')][string]$InitialAction='Control',
-    [ValidateRange(0,65535)][int]$Port=0,[string]$InterfaceAlias,[string]$ClientKey,[string]$ExpectedSid,[string]$ExpectedClientInstance,[switch]$ResumeDisconnect)
+    [ValidateSet('Control','Clean','Undo','Disconnect')][string]$InitialAction='Control',
+    [string]$ClientKey,[string]$ExpectedSid,[string]$ExpectedClientInstance,[switch]$ResumeDisconnect)
 $ErrorActionPreference='Stop'
 
-$window=$null;$maintenance=$null;$detailsWindow=$null
-$script:pc=@{ui=@{};job=$null;inspection=$null;pending=$null;intent='Inspect';copy=$null;closing=$false;ticks=0;admin=$false;initial=$false;lastMessage='';direct=$false;resumeAction=$null;clientKey=$ClientKey;disconnectRequested=[bool]$ResumeDisconnect;clientInstance=$ExpectedClientInstance;elevationAttempted=[bool]$ResumeDisconnect;home=$false;maintenanceMode=$false;clients=@()}
+$window=$null;$detailsWindow=$null
+$script:pc=@{ui=@{};job=$null;inspection=$null;pending=$null;intent='Inspect';copy=$null;closing=$false;ticks=0;admin=$false;initial=$false;lastMessage='';resumeAction=$null;clientKey=$ClientKey;disconnectRequested=[bool]$ResumeDisconnect;clientInstance=$ExpectedClientInstance;elevationAttempted=[bool]$ResumeDisconnect;home=$false}
 function Set-PCScreen {
     param([string]$Title,[string]$Message,[string]$Primary='返回首页',[string]$Intent='Home',[string]$Tone='good',[object[]]$Actions=@())
     $pc.home=$false
@@ -27,12 +27,6 @@ function Show-PCHome {
     $pc.ui.UndoButton.Visibility=if($r.undo.available){'Visible'}else{'Collapsed'}
     $pc.ui.CurrentStage.Text='打开程序只检查状态，不会自动修改网络。'
 }
-function Open-PCMaintenance {
-    if($pc.job){return}
-    $pc.ui.AdvancedExpander.IsExpanded=$true
-    $maintenance.Owner=$window
-    [void]$maintenance.ShowDialog()
-}
 function Add-PCLog {
     param([string]$Message)
     $pc.lastMessage=$Message
@@ -42,26 +36,24 @@ function Add-PCLog {
 }
 function Set-PCBusy {
     param([bool]$Busy,[bool]$ReadOnly=$false)
-    foreach($name in @('Primary','DisconnectButton','UndoButton','AdvancedBody','HomeButton','MaintenanceButton')){$pc.ui[$name].IsEnabled=-not $Busy}
+    foreach($name in @('Primary','DisconnectButton','UndoButton','HomeButton')){$pc.ui[$name].IsEnabled=-not $Busy}
     $pc.ui.Progress.Visibility=if($Busy){'Visible'}else{'Collapsed'};$pc.ui.Progress.IsIndeterminate=$Busy
     $pc.ui.CancelButton.Visibility=if($Busy -and $ReadOnly){'Visible'}else{'Collapsed'};$pc.ui.CancelButton.IsEnabled=$true
 }
 function Start-PCWork {
     param([string]$Action,[hashtable]$Options=@{})
     if($pc.job){return}
-    if($maintenance -and $maintenance.IsVisible){$maintenance.Hide()}
     if($detailsWindow -and $detailsWindow.IsVisible){$detailsWindow.Hide()}
     $pc.home=$false;$pc.ui.DisconnectButton.Visibility='Collapsed';$pc.ui.ClientPickerPanel.Visibility='Collapsed'
     $pc.ui.HomeButton.Visibility='Collapsed';$pc.ui.UndoButton.Visibility='Collapsed'
     $pc.resumeAction=switch($Action){
         {$_ -in @('DisconnectPreview','Disconnect')}{'Disconnect'}
-        'Repair'{if($pc.direct){'Direct'}else{'Clean'}}
-        {$_ -in @('Stop','StopPreview')}{'StopPort'}
-        'Inspect'{if($Options.Direct){'Direct'}else{'Control'}}
+        'Repair'{'Clean'}
+        'Inspect'{'Control'}
         default{$Action}
     }
     $pc.ui.PageScroll.ScrollToTop()
-    $readOnly=$Action -in @('Inspect','Diagnose','DisconnectPreview','Connectivity','StopPreview','IPv6Status','ExitProbe')
+    $readOnly=$Action -in @('Inspect','Diagnose','DisconnectPreview')
     $queue=[Collections.Concurrent.ConcurrentQueue[object]]::new()
     $control=[hashtable]::Synchronized(@{cancel=$false;readOnly=$readOnly})
     $worker=[PowerShell]::Create()
@@ -124,10 +116,7 @@ function Continue-PCDisconnect {
 function Get-PCElevationOptions {
     param([string]$Action='Control')
     $launch=@{Action='Control';Elevated=$true;InitialAction=$Action;ExpectedSid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value}
-    if($Action -in @('IPv6Status','Connectivity','Diagnose','ExitProbe')){$launch.InitialAction='Control'}
-    [int]$selectedPort=0
-    if([int]::TryParse($pc.ui.PortInput.Text,[ref]$selectedPort) -and $selectedPort -ge 1 -and $selectedPort -le 65535){$launch.Port=$selectedPort}
-    if($pc.ui.AdapterCombo.SelectedItem -and $pc.ui.AdapterCombo.SelectedItem.name){$launch.InterfaceAlias=[string]$pc.ui.AdapterCombo.SelectedItem.name}
+    if($Action -eq 'Diagnose'){$launch.InitialAction='Control'}
     if($pc.clientKey){$launch.ClientKey=$pc.clientKey}
     if($Action -eq 'Disconnect' -and $pc.disconnectRequested){$launch.ResumeDisconnect=$true;$launch.ExpectedClientInstance=$pc.clientInstance}
     return $launch
@@ -151,18 +140,10 @@ function Show-PCResult {
     if(Continue-PCDisconnect $Result){return}
     switch($Result.status){
         'inspected'{
-            $pc.inspection=$Result;$pc.clients=@($Result.clients);$pc.pending=$Result.plan;$pc.direct=$Result.plan.mode -eq 'manual-user-direct'
+            $pc.inspection=$Result;$pc.pending=$Result.plan
             $pc.ui.DetailsText.Text=$Result.details
             $pc.copy=[pscustomobject]@{snapshot=$Result.snapshot;clients=$Result.clients;plan=ConvertTo-PCPublicPlan $Result.plan;undo=$Result.undo}|ConvertTo-Json -Depth 14
-            $clients=@([pscustomobject]@{label='选择客户端的端口';port=0})
-            foreach($client in $pc.clients){foreach($portValue in $client.ports){$clients+=@([pscustomobject]@{label=$client.label+' · '+$portValue;port=$portValue})}}
-            $pc.ui.ClientCombo.ItemsSource=$clients;$pc.ui.ClientCombo.SelectedIndex=0
-            $adapters=@([pscustomobject]@{label='请选择要操作的物理网卡';name=''})
-            $adapters+=@($Result.adapters|ForEach-Object{[pscustomobject]@{label=$_.name+'  ·  '+$(if($_.status -eq 'Up'){'已连接'}else{'未连接'});name=$_.name}})
-            $pc.ui.AdapterCombo.ItemsSource=$adapters;$pc.ui.AdapterCombo.SelectedIndex=0
-            if($InterfaceAlias){foreach($item in $adapters){if($item.name -eq $InterfaceAlias){$pc.ui.AdapterCombo.SelectedItem=$item;break}}}
-            if($pc.direct){$v=$Result.view;Set-PCScreen $v.title $v.message $v.primary $v.intent $v.tone $v.actions}
-            else{Show-PCHome}
+            Show-PCHome
         }
         'diagnosed'{
             Show-PCResult $Result.inspection
@@ -220,16 +201,6 @@ function Show-PCResult {
             if($p.enabled -or $p.pac_configured -or @($Result.snapshot.tun_routes).Count){Set-PCScreen '没有找到可直接退出的客户端' '仍检测到代理设置。先检查是否有失效配置；有效的远程代理、自动代理脚本和未识别的隧道不会直接删除。' '检查并修复上网问题' 'Diagnose' 'warning'}
             else{Set-PCScreen '没有发现正在运行的代理客户端' 'Windows 手动代理未开启。本次没有修改设置；这不等于已验证所有应用的联网状态。'}
         }
-        'stop_preview'{
-            $pc.copy=$Result.public|ConvertTo-Json -Depth 10
-            if(-not @($Result.plan.processes).Count){Set-PCScreen '这个端口没有正在运行的程序' '没有需要结束的程序，也没有修改任何设置。'}
-            else{
-                $pc.pending=$Result.plan
-                $names=@($Result.plan.processes|ForEach-Object{$_.name+'（进程 '+$_.pid+'）'})
-                Set-PCScreen '确认要结束这些程序吗？' '这会强制结束以下完整进程，中断相关连接。端口关闭后，只清理引用该端口的代理设置。“恢复上次修改”不会重新启动程序。' '确认结束这些程序' 'Stop' 'warning' $names
-            }
-            $pc.ui.PageScroll.ScrollToTop()
-        }
         'applied'{
             $count=Get-PCValue $Result.configuration 'changed' 0
             $message=if($Result.connectivity.status -eq 'http_reachable'){'设置已核验，基础网页测试通过。已打开的应用可能需要重新打开。'}else{'设置已修复。'+(Get-PCConnectivityFailureMessage $Result.connectivity)}
@@ -243,29 +214,7 @@ function Show-PCResult {
         'recovery_required'{Set-PCScreen '部分设置还需要恢复' '没有覆盖其他程序后续修改的设置。请查看详情，并尝试恢复上次修改。' '恢复上次修改' 'Undo' 'error';$pc.ui.UndoButton.Visibility='Collapsed'}
         'recovered'{Set-PCScreen '已恢复上次修改的设置' '只恢复了仍属于上次操作的设置。没有重启已结束的进程，也不代表网络一定恢复。';$pc.ui.UndoButton.Visibility='Collapsed'}
         'nothing_to_undo'{Set-PCScreen '没有可恢复的修改' '尚无修改记录，或上次修改已经恢复。';$pc.ui.UndoButton.Visibility='Collapsed'}
-        'http_reachable'{Set-PCScreen '测试网页可以连接' '基础测试网页已成功响应。其他网站和应用可能不同；这项测试也不证明流量绕过了代理隧道。'}
-        'paths_diagnosed'{Set-PCScreen '各网站与联网路径已分别检查' '结果按网站与路径分别显示，没有修改网络。跳过显式代理仍可能经过 TUN；代理的目标地址族由代理决定。' -Tone warning -Actions @(Format-PCNetworkPaths $Result.operation)}
-        'dns_resolution_failed'{Set-PCScreen '域名解析失败' (Get-PCConnectivityFailureMessage $Result) -Tone warning}
-        'http_not_confirmed'{Set-PCScreen '测试网页暂时未能连接' '不能据此认定所有网络都中断。先重新检查代理；不要反复清理同一项设置。' -Tone warning}
-        'not_available'{Set-PCScreen '当前无法执行网页测试' '没有找到系统网页测试工具。代理检查结果仍可使用。' -Tone warning}
-        'closed'{Set-PCScreen '所选程序已结束，端口已关闭' '已经核对端口关闭，并处理了相关代理引用。恢复设置不会重新启动这些程序。';if($Result.operation.settings.status -eq 'applied'){$pc.ui.UndoButton.Visibility='Visible'}}
         'incomplete'{Set-PCScreen '操作没有完整完成' '部分程序未能结束、重新启动了，或关联设置未处理完。没有把局部完成当成全部成功，请重新检查。' -Tone error}
-        'adapter_ready'{Set-PCScreen '网卡已经重新就绪' '选定网卡已连接并取得 IPv4 地址。尚未测试网页。' '检查联网情况' 'Connectivity'}
-        'needs_attention'{Set-PCScreen '网卡尚未恢复就绪' '操作已经结束，但还没有确认可用连接。请在 Windows 网络设置中检查该网卡。' -Tone warning}
-        'binding_verified'{Set-PCScreen 'IPv6 设置已经核验' '所选物理网卡的 IPv6 设置已回读确认。没有改变其他应用的代理配置。'}
-        'dns_flushed'{Set-PCScreen '域名解析缓存已刷新' '没有更改 DNS 服务器或代理设置。尚未测试网页。' '检查联网情况' 'Connectivity'}
-        'ipv6_observed'{
-            $rows=@($Result.operation.adapters|ForEach-Object{$_.name+'：'+$(switch($_.binding_state){'enabled'{'已启用 IPv6'}'disabled'{'已禁用 IPv6'}default{'未能确认'}})})
-            Set-PCScreen 'IPv6 状态已读取' '以下是网卡绑定状态，不是公网连接结果。' -Actions $rows
-        }
-        'exits_observed'{
-            $rows=@($Result.operation|ForEach-Object{
-                $name=if($_.path -eq 'process-default'){'本进程默认路径'}else{'指定本机代理端口 '+($_.path -replace '^forced-local-','')}
-                $state=if($_.status -eq 'observed'){$_.ip+' · 出口组 '+($_.exit_group -replace '^exit-group-','')}else{'未能确认'}
-                $name+'：'+$state
-            })
-            Set-PCScreen '联网出口比较已结束' '已显示本次观测到的出口 IP；组号相同表示出口相同，不能据此识别具体客户端。' -Actions $rows
-        }
         'cancelled'{Set-PCScreen '检查已取消' '没有修改网络设置。点击重新检查即可继续。'}
         'failed'{
             Set-PCScreen '操作没有完成' $Result.message -Tone error
@@ -273,7 +222,7 @@ function Show-PCResult {
         }
         default{Set-PCScreen '操作已结束' '请重新检查当前设置，再决定下一步。'}
     }
-    if($Result.status -notin @('inspected','diagnosed','stop_preview','client_preview')){
+    if($Result.status -notin @('inspected','diagnosed','client_preview')){
         if($Result.status -eq 'client_still_running'){$pc.copy=[pscustomobject]@{status=$Result.status;message=$Result.message;client=ConvertTo-PCPublicClientPlan $Result.previous_plan}|ConvertTo-Json -Depth 10}
         else{$pc.copy=$Result|ConvertTo-Json -Depth 14}
         $pc.ui.DetailsText.Text=$pc.ui.Headline.Text+"`r`n"+$pc.ui.Explanation.Text
@@ -299,38 +248,17 @@ function Invoke-PCPrimary {
         }
         'Repair'{
             if(-not $pc.pending){Start-PCWork Inspect;return}
-            if(-not $pc.admin -and @($pc.pending.steps|Where-Object kind -eq 'Route').Count){Request-PCElevation $(if($pc.direct){'Direct'}else{'Clean'});return}
+            if(-not $pc.admin -and @($pc.pending.steps|Where-Object kind -eq 'Route').Count){Request-PCElevation 'Clean';return}
             Start-PCWork Repair @{Plan=$pc.pending}
         }
-        'Stop'{if($pc.pending){Start-PCWork Stop @{Plan=$pc.pending}}else{Start-PCWork Inspect}}
         'Undo'{
             try{$undo=Get-PCUndoSummary}catch{Set-PCScreen '无法读取恢复记录' (ConvertTo-PCFriendlyError $_) -Tone error;return}
             if(-not $pc.admin -and @($undo.resources|Where-Object{$_ -like 'Route:*'}).Count){Request-PCElevation 'Undo';return}
             if(Confirm-PCAction '只恢复上次修改中仍未被其他程序改动的设置。不会重启已经结束的程序。继续？' '恢复上次修改'){Start-PCWork Undo}
         }
         'Elevate'{if($pc.resumeAction -eq 'Disconnect'){$pc.disconnectRequested=$true};Request-PCElevation $(if($pc.resumeAction){$pc.resumeAction}else{'Control'})}
-        {$_ -in @('WifiSoft','WifiReset','IPv6Enable','IPv6Disable')}{
-            $labels=@{WifiSoft='刷新连接';WifiReset='重启网卡';IPv6Enable='启用 IPv6';IPv6Disable='禁用 IPv6'}
-            Invoke-PCAdapterAction $pc.intent $labels[$pc.intent]
-        }
-        'FlushDns'{Invoke-PCDnsAction}
         default{Start-PCWork $pc.intent}
     }
-}
-function Invoke-PCAdapterAction {
-    param([string]$Action,[string]$Label)
-    $selected=$pc.ui.AdapterCombo.SelectedItem
-    if(-not $selected -or -not $selected.name){[void][Windows.MessageBox]::Show($window,'请先在“网卡与连接”下选择要操作的物理网卡。','请选择网卡','OK','Information');return}
-    if(-not $pc.admin){
-        Request-PCElevation $Action
-        return
-    }
-    if(Confirm-PCAction ($Label+'：'+$selected.name+"。`n`n可能暂时断网；代理设置的恢复按钮不能撤销这项网卡操作。正在远程控制这台电脑时，请谨慎选择。") $Label){
-        Start-PCWork $Action @{InterfaceAlias=[string]$selected.name}
-    }
-}
-function Invoke-PCDnsAction {
-    if(Confirm-PCAction '只清空本机域名解析缓存，不修改 DNS 服务器。此操作不能通过代理设置恢复按钮撤销。继续？' '刷新域名缓存'){Start-PCWork FlushDns}
 }
 function Show-PCInitialAction {
     param([string]$Action)
@@ -338,19 +266,12 @@ function Show-PCInitialAction {
     switch($Action){
         'Disconnect'{Start-PCWork DisconnectPreview @{ClientKey=$pc.clientKey;ExpectedClientInstance=$pc.clientInstance}}
         'Clean'{Start-PCWork Diagnose}
-        'StopPort'{if($Port){Start-PCWork StopPreview @{Port=$Port}}}
         'Undo'{
             $pc.ui.UndoButton.Visibility='Collapsed'
             if($pc.inspection.undo.available){Set-PCScreen '准备恢复上次修改' '会先确认恢复范围，只恢复仍属于上次操作的设置。不会重新启动已结束的程序。' '恢复上次修改' 'Undo'}
             else{Set-PCScreen '没有可恢复的修改' '尚无修改记录，或上次修改已经恢复。'}
         }
-        'FlushDns'{Set-PCScreen '准备刷新域名缓存' '只刷新缓存，不更换 DNS 服务器。确认后才执行。' '刷新域名缓存…' 'FlushDns'}
-        {$_ -in @('WifiSoft','WifiReset','IPv6Enable','IPv6Disable')}{
-            $labels=@{WifiSoft='刷新连接';WifiReset='重启网卡';IPv6Enable='启用 IPv6';IPv6Disable='禁用 IPv6'}
-            Set-PCScreen ('准备'+$labels[$Action]) '请在下方选择物理网卡，再点击对应操作。连接可能暂时中断，确认前不会修改设置。' ($labels[$Action]+'…') $Action 'warning'
-            $pc.ui.AdvancedExpander.IsExpanded=$true
-            $pc.ui.AdapterCombo.BringIntoView();Open-PCMaintenance
-        }
+
     }
 }
 try{
@@ -363,41 +284,20 @@ try{
     if($ExpectedSid -and $ExpectedSid -ne $sid){throw '启动账户发生变化。请用原 Windows 账户授权，避免修改其他用户的代理设置。'}
     $reader=[Xml.XmlReader]::Create((Join-Path $PSScriptRoot 'ControlCenter.xaml'))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
-    foreach($entry in @(@{file='Maintenance.xaml';name='maintenance'},@{file='Details.xaml';name='detailsWindow'})){
-        $xr=[Xml.XmlReader]::Create((Join-Path $PSScriptRoot $entry.file))
-        try{Set-Variable -Name $entry.name -Value ([Windows.Markup.XamlReader]::Load($xr))}finally{$xr.Dispose()}
-    }
-    $maintenance.Add_Closing({param($sender,$event)if(-not $pc.closing){$event.Cancel=$true;$sender.Hide()}})
+    $xr=[Xml.XmlReader]::Create((Join-Path $PSScriptRoot 'Details.xaml'))
+    try{$detailsWindow=[Windows.Markup.XamlReader]::Load($xr)}finally{$xr.Dispose()}
     $detailsWindow.Add_Closing({param($sender,$event)if(-not $pc.closing){$event.Cancel=$true;$sender.Hide()}})
-    $names=@('PageScroll','ModeBadge','Hero','Eyebrow','Headline','Explanation','ActionItems','Primary','DisconnectButton','ClientPickerPanel','DisconnectClients','HomeButton','ViewDetailsButton','MaintenanceButton','UndoButton','CancelButton','Progress','CurrentStage','ProcessExpander','ProcessLog','DetailsExpander','DetailsText','CopyButton','AdvancedExpander','AdvancedBody','DirectButton','ConnectivityButton','ExitButton','ClientCombo','PortInput','StopPreviewButton','AdapterCombo','WifiSoftButton','WifiResetButton','DnsButton','IPv6StatusButton','IPv6EnableButton','IPv6DisableButton')
-    foreach($name in $names){$pc.ui[$name]=$window.FindName($name);if(-not $pc.ui[$name]){$pc.ui[$name]=$maintenance.FindName($name)};if(-not $pc.ui[$name]){$pc.ui[$name]=$detailsWindow.FindName($name)};if(-not $pc.ui[$name]){throw ('界面组件缺失：'+$name)}}
+    $names=@('PageScroll','ModeBadge','Hero','Eyebrow','Headline','Explanation','ActionItems','Primary','DisconnectButton','ClientPickerPanel','DisconnectClients','HomeButton','ViewDetailsButton','UndoButton','CancelButton','Progress','CurrentStage','ProcessExpander','ProcessLog','DetailsExpander','DetailsText','CopyButton')
+    foreach($name in $names){$pc.ui[$name]=$window.FindName($name);if(-not $pc.ui[$name]){$pc.ui[$name]=$detailsWindow.FindName($name)};if(-not $pc.ui[$name]){throw ('界面组件缺失：'+$name)}}
     $window.Width=[Math]::Min($window.Width,[Windows.SystemParameters]::WorkArea.Width-32)
     $window.Height=[Math]::Min($window.Height,[Windows.SystemParameters]::WorkArea.Height-40)
-    if($Port){$pc.ui.PortInput.Text=[string]$Port}
     $pc.ui.Primary.Add_Click({Invoke-PCPrimary})
     $pc.ui.HomeButton.Add_Click({$pc.disconnectRequested=$false;Start-PCWork Inspect})
     $pc.ui.DisconnectButton.Add_Click({Start-PCDisconnect})
-    $pc.ui.MaintenanceButton.Add_Click({Open-PCMaintenance})
     $pc.ui.ViewDetailsButton.Add_Click({$detailsWindow.Owner=$window;[void]$detailsWindow.ShowDialog()})
     $pc.ui.UndoButton.Add_Click({$pc.intent='Undo';Invoke-PCPrimary})
     $pc.ui.CancelButton.Add_Click({if($pc.job -and $pc.job.readOnly){$pc.job.control.cancel=$true;$pc.ui.CancelButton.IsEnabled=$false;Add-PCLog '正在取消，当前只读步骤结束后停止。'}})
     $pc.ui.CopyButton.Add_Click({try{[Windows.Clipboard]::SetText([string]$pc.copy);Add-PCLog '已复制诊断（已过滤凭据）。'}catch{Add-PCLog '剪贴板暂时被占用，请再点一次复制。'}})
-    $pc.ui.DirectButton.Add_Click({$pc.ui.PageScroll.ScrollToTop();Start-PCWork Inspect @{Direct=$true}})
-    $pc.ui.ConnectivityButton.Add_Click({Start-PCWork Connectivity})
-    $pc.ui.ExitButton.Add_Click({if(Confirm-PCAction '将请求 ipify 的公网 IP 查询服务，并比较默认路径与可识别的本机代理路径。会显示出口 IP 与分组，不修改设置。继续？' '比较联网出口'){Start-PCWork ExitProbe}})
-    $pc.ui.ClientCombo.Add_SelectionChanged({if($pc.ui.ClientCombo.SelectedItem -and $pc.ui.ClientCombo.SelectedItem.port){$pc.ui.PortInput.Text=[string]$pc.ui.ClientCombo.SelectedItem.port}})
-    $pc.ui.PortInput.Add_TextChanged({if($pc.intent -eq 'Stop'){$pc.pending=$null;Set-PCScreen '端口已改变，请重新查看结束范围' '新的端口尚未确认，本次不会结束任何程序。' -Tone warning}})
-    $pc.ui.StopPreviewButton.Add_Click({
-        [int]$selectedPort=0
-        if(-not [int]::TryParse($pc.ui.PortInput.Text,[ref]$selectedPort) -or $selectedPort -lt 1 -or $selectedPort -gt 65535){[void][Windows.MessageBox]::Show($window,'请选择程序，或输入 1 到 65535 之间的端口。','请选择端口','OK','Information');return}
-        Start-PCWork StopPreview @{Port=$selectedPort}
-    })
-    $pc.ui.WifiSoftButton.Add_Click({Invoke-PCAdapterAction WifiSoft '刷新连接'})
-    $pc.ui.WifiResetButton.Add_Click({Invoke-PCAdapterAction WifiReset '重启网卡'})
-    $pc.ui.IPv6EnableButton.Add_Click({Invoke-PCAdapterAction IPv6Enable '启用 IPv6'})
-    $pc.ui.IPv6DisableButton.Add_Click({Invoke-PCAdapterAction IPv6Disable '禁用 IPv6'})
-    $pc.ui.IPv6StatusButton.Add_Click({Start-PCWork IPv6Status})
-    $pc.ui.DnsButton.Add_Click({Invoke-PCDnsAction})
     $timer=[Windows.Threading.DispatcherTimer]::new();$timer.Interval=[TimeSpan]::FromMilliseconds(120)
     $timer.Add_Tick({
         if(-not $pc.job){return}
@@ -428,7 +328,7 @@ try{
             if($result.status -eq 'inspected' -and -not $pc.renderFailure){Show-PCInitialAction $InitialAction}
         }
     })
-    $window.Add_ContentRendered({if(-not $pc.initial -and -not $pc.job){Start-PCWork Inspect @{Direct=($InitialAction -eq 'Direct')}}})
+    $window.Add_ContentRendered({if(-not $pc.initial -and -not $pc.job){Start-PCWork Inspect}})
     $window.Add_Closing({param($sender,$event)
         if($pc.job){
             $event.Cancel=$true
@@ -437,7 +337,7 @@ try{
         }
     })
     if($SelfTest){[pscustomobject]@{schema='proxyclean.ui-test.v2';status='constructed';controls=$names.Count;theme='white-green';shown=$false;automatic_mutations=$false}|ConvertTo-Json -Compress;return}
-    $timer.Start();[void]$window.ShowDialog();$pc.closing=$true;$maintenance.Close();$detailsWindow.Close()
+    $timer.Start();[void]$window.ShowDialog();$pc.closing=$true;$detailsWindow.Close()
     if($SmokeTest){if(-not $pc.smokeResult){throw 'GUI smoke test returned no result.'};$pc.smokeResult|ConvertTo-Json -Compress;if($pc.smokeResult.status -ne 'pass'){throw 'GUI smoke test failed.'}}
 }catch{
     if($SelfTest -or $SmokeTest -or $AsJson){throw}

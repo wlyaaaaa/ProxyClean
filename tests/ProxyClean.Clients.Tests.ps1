@@ -272,11 +272,9 @@ Describe 'One-click close handles verified residuals and reports partial results
 Describe 'Home layout presents intents rather than a maintenance toolbox' {
     BeforeAll {
         [xml]$main=Get-Content (Join-Path $PSScriptRoot '..\ControlCenter.xaml') -Raw -Encoding UTF8
-        [xml]$maintenance=Get-Content (Join-Path $PSScriptRoot '..\Maintenance.xaml') -Raw -Encoding UTF8
     }
     It 'does not contain any technical operation controls on the main page' {
-        $main.OuterXml|Should -Not -Match 'PortInput|ClientCombo|WifiResetButton|IPv6EnableButton|ProcessExpander|AdvancedExpander|Recheck'
-        $maintenance.OuterXml|Should -Match 'PortInput|WifiResetButton|IPv6EnableButton'
+        $main.OuterXml|Should -Not -Match 'PortInput|ClientCombo|WifiResetButton|IPv6EnableButton|ProcessExpander|AdvancedExpander|MaintenanceButton|Recheck'
     }
     It 'has exactly one main action and one secondary disconnect action' {
         @($main.SelectNodes('//*[@*[local-name()="Name"]="Primary"]')).Count|Should -Be 1

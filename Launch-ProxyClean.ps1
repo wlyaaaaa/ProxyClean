@@ -1,9 +1,8 @@
 ﻿#Requires -Version 5.1
 [CmdletBinding()]
-param([ValidateSet('Clean','Direct','WifiSoft','WifiReset','StopPort','Control','Undo','IPv6Enable','IPv6Disable','FlushDns','Disconnect')][string]$Action='Control',
-    [ValidateRange(0,65535)][int]$Port=0,
-    [ValidateSet('Clean','Direct','WifiSoft','WifiReset','StopPort','Control','Undo','IPv6Enable','IPv6Disable','FlushDns','Disconnect')][string]$InitialAction='Control',
-    [string]$InterfaceAlias,[string]$ClientKey,[string]$ExpectedSid,[string]$ExpectedClientInstance,[switch]$ResumeDisconnect,[switch]$Elevated=$true,[switch]$PreviewLaunch)
+param([ValidateSet('Clean','Control','Undo','Disconnect')][string]$Action='Control',
+    [ValidateSet('Clean','Control','Undo','Disconnect')][string]$InitialAction='Control',
+    [string]$ClientKey,[string]$ExpectedSid,[string]$ExpectedClientInstance,[switch]$ResumeDisconnect,[switch]$Elevated=$true,[switch]$PreviewLaunch)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'ProxyClean.Common.psm1') -Force
 $pwsh=Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
@@ -13,8 +12,6 @@ $exe=if(Test-Path -LiteralPath $pwsh){$pwsh}else{Join-Path $env:WINDIR 'System32
 $initial=if($Action -eq 'Control'){$InitialAction}else{$Action}
 if($ResumeDisconnect -and ($initial -ne 'Disconnect' -or -not $ClientKey -or -not $ExpectedSid -or $ExpectedClientInstance -cnotmatch '^[a-f0-9]{64}$' -or -not $Elevated)){throw 'Invalid client disconnect continuation.'}
 $arguments=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-STA','-WindowStyle','Hidden','-File',(Join-Path $PSScriptRoot 'ControlCenter.ps1'),'-InitialAction',$initial)
-if($Port){$arguments+=@('-Port',[string]$Port)}
-if($InterfaceAlias){$arguments+=@('-InterfaceAlias',$InterfaceAlias)}
 if($ClientKey){$arguments+=@('-ClientKey',$ClientKey)}
 if($ExpectedSid){$arguments+=@('-ExpectedSid',$ExpectedSid)}
 if($ExpectedClientInstance){$arguments+=@('-ExpectedClientInstance',$ExpectedClientInstance)}

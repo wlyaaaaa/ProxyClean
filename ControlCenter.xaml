@@ -35,6 +35,6 @@
  </ScrollViewer>
  <Grid Grid.Row="2" Margin="0,14,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
   <Button x:Name="HomeButton" Content="返回首页" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0,4" Margin="0" Visibility="Collapsed"/>
-  <WrapPanel Grid.Column="1"><Button x:Name="ViewDetailsButton" Content="查看详情" Background="Transparent" BorderThickness="0" Padding="6,4" FontSize="12" Foreground="#718277" Margin="0,0,10,0"/><Button x:Name="MaintenanceButton" Content="维护工具" Background="Transparent" BorderThickness="0" Padding="6,4" FontSize="12" Foreground="#718277" Margin="0"/></WrapPanel>
+  <WrapPanel Grid.Column="1"><Button x:Name="ViewDetailsButton" Content="查看详情" Background="Transparent" BorderThickness="0" Padding="6,4" FontSize="12" Foreground="#718277" Margin="0,0,10,0"/></WrapPanel>
  </Grid>
 </Grid></Window>
