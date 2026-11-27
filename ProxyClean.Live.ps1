@@ -47,7 +47,7 @@ function Write-PCLiveSnapshot($Status,[string]$AppData,[string]$Output) {
         if($null -ne $metrics[$key]){$notes[$key]='仅检查客户端、开关或历史文件；不证明联网、关闭或撤销成功。'}
         elseif(-not $notes.Contains($key)){$notes[$key]='相关状态采集不完整或保存开关未核实；不填零。'}
     }
-    if($null -ne $metrics.deviations -and $metrics.deviations -eq 0){$notes.deviations='没有差异；已完整核验，空明细表示没有不合习惯的开关，不是采集故障。'}
+    if($null -ne $metrics.deviations -and $metrics.deviations -eq 0){$notes.deviations='已完整核验，空明细不是采集故障。'}
     $metrics.repairs=$null;$notes.repairs='从 11 月 17 日起记；以前没有修复摘要，不补造。尚无真实修复摘要。'
     $path=Join-Path $history 'repair-history.json'
     if(Test-Path -LiteralPath $path -PathType Leaf){try{
