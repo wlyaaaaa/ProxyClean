@@ -56,6 +56,7 @@ function Write-PCLiveSnapshot($Status,[string]$AppData,[string]$Output) {
         });$notes.repairs='从 11 月 17 日起记；只记设置修复结果，不代表联网成功；失败时处数为回退前已核验改动。'
     }catch{$notes.repairs='修复摘要读取失败；不填零。'}}
     $document=[ordered]@{v=1;at=$at;scope='只读本机客户端、开关及历史文件元数据；未联网实测。';metrics=$metrics;deviation_records=$details;notes=$notes;size=$size;artifacts=@()}
+    if($null -ne $metrics.deviations){$document.deviation_records_complete=$true}
     $full=[IO.Path]::GetFullPath($Output);[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($full))|Out-Null
     $temporary=$full+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
     $json="{`n"+(($document.Keys|ForEach-Object {'  "'+$_+'": '+(ConvertTo-Json -InputObject $document[$_] -Depth 8 -Compress)}) -join ",`n")+"`n}`n"
