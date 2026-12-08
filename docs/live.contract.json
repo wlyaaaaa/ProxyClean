@@ -15,7 +15,7 @@
     {"id":"takeover","label":"真正接管上网的","source":"proxyclean.live","pointer":"/metrics/takeover","time":"/at","scope":"/notes/takeover","mode":"live","stale_after":1200,"unit":"","public":"same"},
     {"id":"running","label":"同时在跑的代理","source":"proxyclean.live","pointer":"/metrics/running","time":"/at","scope":"/notes/running","mode":"live","stale_after":1200,"unit":"","public":"same"},
     {"id":"system_proxy","label":"Windows 系统代理","source":"proxyclean.live","pointer":"/metrics/system_proxy","time":"/at","scope":"/notes/system_proxy","mode":"live","stale_after":1200,"unit":"","public":"same"},
-    {"id":"deviations","label":"开关不合习惯的","source":"proxyclean.live","pointer":"/metrics/deviations","time":"/at","scope":"/notes/deviations","mode":"live","stale_after":1200,"unit":"处","public":"same","records":"/deviation_records","records_complete":"/deviation_records_complete","shape":"list"},
+    {"id":"deviations","label":"开关不合习惯的","source":"proxyclean.live","pointer":"/metrics/deviations","time":"/at","scope":"/notes/deviations","mode":"live","stale_after":1200,"unit":"处","public":"same","records":"/deviation_records","shape":"list"},
     {"id":"saved","label":"两家保存的开关合习惯的","source":"proxyclean.live","pointer":"/metrics/saved","time":"/at","scope":"/notes/saved","mode":"live","stale_after":1200,"unit":"","public":"same"},
     {"id":"undo","label":"最近一份撤销记录","source":"proxyclean.live","pointer":"/metrics/undo","time":"/at","scope":"/notes/undo","mode":"live","unit":"","public":"same"},
     {"id":"close","label":"上次用它关代理","source":"proxyclean.live","pointer":"/metrics/close","time":"/at","scope":"/notes/close","mode":"live","unit":"","public":"same"},
